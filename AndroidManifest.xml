@@ -2,8 +2,7 @@
     <application
         android:allowBackup="false"
         android:label="Emniyet Yazı Asistanı"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:supportsRtl="true">
+        android:theme="@style/AppTheme">
         <activity
             android:name=".MainActivity"
             android:exported="true">

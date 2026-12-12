@@ -1,201 +1,201 @@
-package com.emniyetyaziasistani
+package com.emniyet.yaziasistani
 
-import android.net.Uri
+import android.app.Activity
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import android.content.Intent
+import android.net.Uri
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-data class LocalDocument(
-    val name: String,
-    val uri: Uri,
-    val category: String,
-    val extractedText: String = ""
-)
+class MainActivity : AppCompatActivity() {
+    private lateinit var list: LinearLayout
+    private val records = mutableListOf<JSONObject>()
+    private val pickCode = 42
+    private var selectedRecordId: String? = null
 
-class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { AppScreen() }
+        loadRecords()
+        render()
     }
 
-    @Composable
-    private fun AppScreen() {
-        var documents by remember { mutableStateOf(listOf<LocalDocument>()) }
-        var cases by remember { mutableStateOf(listOf("TCK 191", "TCK 188")) }
-        var selectedCase by remember { mutableStateOf("TCK 191") }
-        var status by remember { mutableStateOf("Belgeler cihazında işlenir. Henüz resmî yazı üretimi için taslak sürümdür.") }
-        var newCaseName by remember { mutableStateOf("") }
-        var showNewCase by remember { mutableStateOf(false) }
+    private fun render() {
+        val scroll = ScrollView(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(28, 28, 28, 28)
+        }
+        scroll.addView(root)
+        setContentView(scroll)
 
-        val picker = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenMultipleDocuments()
-        ) { uris ->
-            uris.forEach { uri ->
-                try {
-                    contentResolver.takePersistableUriPermission(
-                        uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (_: Exception) {}
-                val name = DocumentFile.fromSingleUri(this, uri)?.name ?: "Belge"
-                val doc = LocalDocument(name, uri, selectedCase)
-                documents = documents + doc
-                runOcr(uri) { text ->
-                    documents = documents.map {
-                        if (it.uri == uri) it.copy(extractedText = text) else it
-                    }
-                    status = if (text.isBlank()) "$name: Metin okunamadı; daha net görüntü deneyin."
-                    else "$name tarandı. Metin çıkarıldı; sınıflandırmayı kontrol edin."
+        val title = TextView(this).apply {
+            text = "EMNİYET YAZI ASİSTANI"
+            textSize = 22f
+            setTextColor(0xFF17365D.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 18)
+        }
+        root.addView(title)
+
+        val subtitle = TextView(this).apply {
+            text = "Olay dosyalarını ve belgelerini cihazınızda düzenleyin."
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 18)
+        }
+        root.addView(subtitle)
+
+        val create = Button(this).apply {
+            text = "＋ Yeni olay dosyası oluştur"
+            setOnClickListener { createRecordDialog() }
+        }
+        root.addView(create, match())
+
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(list)
+        refreshList()
+    }
+
+    private fun createRecordDialog() {
+        val input = EditText(this).apply { hint = "Dosya / olay adı" }
+        AlertDialog.Builder(this)
+            .setTitle("Yeni olay dosyası")
+            .setView(input)
+            .setNegativeButton("İptal", null)
+            .setPositiveButton("Oluştur") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    val id = System.currentTimeMillis().toString()
+                    val dir = File(filesDir, "kayitlar/$id")
+                    dir.mkdirs()
+                    records.add(JSONObject().put("id", id).put("name", name)
+                        .put("date", SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("tr")).format(Date())))
+                    saveRecords()
+                    selectedRecordId = id
+                    refreshList()
+                    openRecord(records.last())
+                } else toast("Dosya adı boş olamaz.")
+            }.show()
+    }
+
+    private fun refreshList() {
+        list.removeAllViews()
+        if (records.isEmpty()) {
+            list.addView(TextView(this).apply {
+                text = "Henüz kayıt yok. Yeni olay dosyası oluşturarak başlayın."
+                textSize = 15f
+                setPadding(4, 24, 4, 24)
+            })
+        }
+        records.asReversed().forEach { record ->
+            val b = Button(this).apply {
+                text = "${record.optString("name")}\n${record.optString("date")}"
+                isAllCaps = false
+                setOnClickListener { selectedRecordId = record.optString("id"); openRecord(record) }
+            }
+            list.addView(b, match())
+        }
+    }
+
+    private fun openRecord(record: JSONObject) {
+        val id = record.optString("id")
+        val dir = File(filesDir, "kayitlar/$id").apply { mkdirs() }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 12, 0, 12) }
+        box.addView(TextView(this).apply {
+            text = "DOSYA: ${record.optString("name")}"
+            textSize = 18f
+            setTextColor(0xFF17365D.toInt())
+        })
+        val note = EditText(this).apply {
+            hint = "Olay bilgisi / ifade / yazı taslağı..."
+            minLines = 4
+            gravity = Gravity.TOP
+            setText(File(dir, "not.txt").takeIf { it.exists() }?.readText() ?: "")
+        }
+        box.addView(note, match())
+        box.addView(Button(this).apply {
+            text = "Notu kaydet"
+            setOnClickListener {
+                File(dir, "not.txt").writeText(note.text.toString())
+                toast("Not cihazınıza kaydedildi.")
+            }
+        }, match())
+        box.addView(Button(this).apply {
+            text = "Belge / fotoğraf / PDF ekle"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "image/*"))
                 }
+                startActivityForResult(intent, pickCode)
+            }
+        }, match())
+        val files = dir.listFiles()?.filter { it.name != "not.txt" }.orEmpty()
+        box.addView(TextView(this).apply {
+            text = if (files.isEmpty()) "Bu dosyaya henüz belge eklenmedi."
+            else "Eklenen belgeler:\n" + files.joinToString("\n") { "• ${it.name}" }
+            setPadding(0, 12, 0, 12)
+        })
+        AlertDialog.Builder(this).setTitle("Olay dosyası").setView(box)
+            .setPositiveButton("Kapat", null).show()
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == pickCode && resultCode == Activity.RESULT_OK) {
+            val uri: Uri = data?.data ?: return
+            val id = selectedRecordId ?: return
+            try {
+                val dir = File(filesDir, "kayitlar/$id").apply { mkdirs() }
+                val name = queryName(uri).replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val target = File(dir, "${System.currentTimeMillis()}_$name")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+                toast("Belge dosyaya eklendi.")
+            } catch (e: Exception) {
+                toast("Belge eklenemedi: ${e.localizedMessage}")
             }
         }
+    }
 
-        MaterialTheme {
-            Scaffold(
-                topBar = {
-                    TopAppBar(
-                        title = { Text("EMNİYET YAZI ASİSTANI") },
-                        actions = { Icon(Icons.Default.Description, contentDescription = null) }
-                    )
-                },
-                floatingActionButton = {
-                    FloatingActionButton(onClick = { picker.launch(arrayOf("image/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) }) {
-                        Icon(Icons.Default.Add, contentDescription = "Belge ekle")
-                    }
-                }
-            ) { padding ->
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        Card {
-                            Column(Modifier.padding(16.dp)) {
-                                Text("Yerel belge çalışma alanı", style = MaterialTheme.typography.titleLarge)
-                                Spacer(Modifier.height(6.dp))
-                                Text("Fotoğraf, PDF veya Word belgesi seç. Uygulama fotoğraflardaki metni cihaz üzerinde OCR ile okumayı dener.")
-                                Spacer(Modifier.height(10.dp))
-                                Text(status, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    item {
-                        Text("Soruşturma dosyası", style = MaterialTheme.typography.titleMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            var expanded by remember { mutableStateOf(false) }
-                            Box {
-                                OutlinedButton(onClick = { expanded = true }) {
-                                    Icon(Icons.Default.Folder, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(selectedCase)
-                                }
-                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                    cases.forEach { item ->
-                                        DropdownMenuItem(text = { Text(item) }, onClick = {
-                                            selectedCase = item; expanded = false
-                                        })
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            OutlinedButton(onClick = { showNewCase = true }) { Text("Yeni dosya") }
-                        }
-                    }
-                    item {
-                        Text("Belge arşivi (${documents.size})", style = MaterialTheme.typography.titleMedium)
-                    }
-                    if (documents.isEmpty()) {
-                        item {
-                            Card {
-                                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(Icons.Default.PhotoCamera, contentDescription = null)
-                                    Text("Henüz belge eklenmedi")
-                                    Text("Sağ alttaki + düğmesine dokunarak belge seç.", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                    items(documents) { doc ->
-                        Card {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(doc.name, style = MaterialTheme.typography.titleSmall)
-                                Text("Dosya: ${doc.category}", style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    if (doc.extractedText.isBlank()) "Metin taranıyor veya PDF/Word metin çıkarımı bu prototipte desteklenmiyor."
-                                    else doc.extractedText.take(450),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                            Column(Modifier.padding(14.dp)) {
-                                Text("Sonraki geliştirme", style = MaterialTheme.typography.titleSmall)
-                                Text("Şablon eşleştirme, çoklu yazı üretimi, DOCX/PDF çıktı, şifreli yerel veritabanı ve kullanıcı onay ekranı sonraki sürümlerde eklenecek.")
-                            }
-                        }
-                    }
-                }
-            }
+    private fun queryName(uri: Uri): String {
+        var name = uri.lastPathSegment ?: "belge"
+        contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val index = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && c.moveToFirst()) name = c.getString(index) ?: name
         }
+        return name
+    }
 
-        if (showNewCase) {
-            AlertDialog(
-                onDismissRequest = { showNewCase = false },
-                title = { Text("Yeni soruşturma dosyası") },
-                text = {
-                    OutlinedTextField(
-                        value = newCaseName,
-                        onValueChange = { newCaseName = it },
-                        label = { Text("Örn. TCK 191") },
-                        singleLine = true
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val name = newCaseName.trim()
-                        if (name.isNotEmpty()) {
-                            if (!cases.contains(name)) cases = cases + name
-                            selectedCase = name
-                            newCaseName = ""
-                            showNewCase = false
-                        }
-                    }) { Text("Oluştur") }
-                },
-                dismissButton = { TextButton(onClick = { showNewCase = false }) { Text("Vazgeç") } }
-            )
+    private fun loadRecords() {
+        val f = File(filesDir, "kayitlar/index.json")
+        if (f.exists()) {
+            val arr = JSONArray(f.readText())
+            for (i in 0 until arr.length()) records.add(arr.getJSONObject(i))
         }
     }
 
-    private fun runOcr(uri: Uri, onResult: (String) -> Unit) {
-        try {
-            val image = InputImage.fromFilePath(this, uri)
-            val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            recognizer.process(image)
-                .addOnSuccessListener { result -> onResult(result.text) }
-                .addOnFailureListener { onResult("") }
-                .addOnCompleteListener { recognizer.close() }
-        } catch (_: Exception) {
-            onResult("")
-        }
+    private fun saveRecords() {
+        val dir = File(filesDir, "kayitlar").apply { mkdirs() }
+        val arr = JSONArray()
+        records.forEach { arr.put(it) }
+        File(dir, "index.json").writeText(arr.toString())
     }
+
+    private fun match() = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { bottomMargin = 12 }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 }
