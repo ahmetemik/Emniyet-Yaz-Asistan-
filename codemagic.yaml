@@ -1,0 +1,20 @@
+
+workflows:
+  android-debug:
+    name: Emniyet Yazı Asistanı APK
+    max_build_duration: 120
+    instance_type: linux_x2
+
+    scripts:
+      - name: Android SDK ayarı
+        script: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/local.properties"
+
+      - name: APK oluştur
+        script: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+
+    artifacts:
+      - app/build/outputs/**/*.apk
+      
