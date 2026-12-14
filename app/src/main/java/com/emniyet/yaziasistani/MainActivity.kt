@@ -2,12 +2,16 @@
 package com.emniyet.yaziasistani
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.Gravity
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
@@ -25,7 +29,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(28, 28, 28, 28)
         }
-        setContentView(layout)
+
+        val scroll = ScrollView(this)
+        scroll.addView(layout)
+        setContentView(scroll)
     }
 
     private fun showHome() {
@@ -44,21 +51,26 @@ class MainActivity : AppCompatActivity() {
 
         layout.addView(Button(this).apply {
             text = "Yeni dosya oluştur"
+
             setOnClickListener {
                 val name = nameInput.text.toString().trim()
+
                 if (name.isBlank()) {
                     toast("Dosya adı girin")
                 } else {
                     val safeName = name.replace(
                         Regex("[^A-Za-z0-9ğüşöçıİĞÜŞÖÇ_-]"), "_"
                     )
+
                     val folder = File(filesDir, safeName)
+
                     if (folder.exists()) {
                         toast("Bu dosya zaten mevcut")
-                    } else {
-                        folder.mkdirs()
+                    } else if (folder.mkdirs()) {
                         toast("Dosya oluşturuldu")
                         showHome()
+                    } else {
+                        toast("Dosya oluşturulamadı")
                     }
                 }
             }
@@ -112,23 +124,32 @@ class MainActivity : AppCompatActivity() {
                     ?.readText() ?: ""
             )
         }
+
         layout.addView(note)
 
         layout.addView(Button(this).apply {
             text = "Notu kaydet"
             setOnClickListener {
-                File(folder, "notlar.txt").writeText(note.text.toString())
-                toast("Not kaydedildi")
+                try {
+                    File(folder, "notlar.txt").writeText(
+                        note.text.toString()
+                    )
+                    toast("Not kaydedildi")
+                } catch (e: Exception) {
+                    toast("Not kaydedilemedi")
+                }
             }
         })
 
         layout.addView(Button(this).apply {
-            text = "PDF / Fotoğraf / Belge ekle"
+            text = "Her türlü belgeyi ekle"
+
             setOnClickListener {
                 val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
                 }
+
                 startActivityForResult(pick, PICK_DOCUMENT)
             }
         })
@@ -142,7 +163,8 @@ class MainActivity : AppCompatActivity() {
         val documents = folder.listFiles()
             ?.filter {
                 it.isFile && it.name != "notlar.txt"
-            }.orEmpty()
+            }
+            .orEmpty()
 
         if (documents.isEmpty()) {
             layout.addView(TextView(this).apply {
@@ -151,11 +173,104 @@ class MainActivity : AppCompatActivity() {
         }
 
         documents.forEach { document ->
-            layout.addView(TextView(this).apply {
-                text = "📄 ${document.name} (${document.length() / 1024} KB)"
-                textSize = 16f
-                setPadding(8, 12, 8, 12)
-            })
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val openButton = Button(this).apply {
+                text = "📄 ${document.name}"
+                textSize = 13f
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+
+                setOnClickListener {
+                    openDocument(document)
+                }
+            }
+
+            val deleteButton = Button(this).apply {
+                text = "Sil"
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Belge silinsin mi?")
+                        .setMessage(document.name)
+                        .setNegativeButton("Vazgeç", null)
+                        .setPositiveButton("Sil") { _, _ ->
+                            if (document.delete()) {
+                                toast("Belge silindi")
+                                openFolder(folder)
+                            } else {
+                                toast("Belge silinemedi")
+                            }
+                        }
+                        .show()
+                }
+            }
+
+            row.addView(openButton)
+            row.addView(deleteButton)
+            layout.addView(row)
+        }
+    }
+
+    private fun openDocument(file: File) {
+        try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                file
+            )
+
+            val extension = file.extension.lowercase()
+
+            val mimeType = when (extension) {
+                "pdf" -> "application/pdf"
+
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "gif" -> "image/gif"
+                "bmp" -> "image/bmp"
+                "webp" -> "image/webp"
+                "tif", "tiff" -> "image/tiff"
+
+                "doc" -> "application/msword"
+                "docx" ->
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+                "xls" -> "application/vnd.ms-excel"
+                "xlsx" ->
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+                "csv" -> "text/csv"
+
+                "ppt" -> "application/vnd.ms-powerpoint"
+                "pptx" ->
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+                "txt" -> "text/plain"
+                "rtf" -> "application/rtf"
+
+                else -> "*/*"
+            }
+
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+
+            startActivity(
+                Intent.createChooser(intent, "Belgeyi aç")
+            )
+
+        } catch (e: ActivityNotFoundException) {
+            toast("Bu dosyayı açabilecek uygulama bulunamadı.")
+        } catch (e: Exception) {
+            toast("Belge açılamadı: ${e.message}")
         }
     }
 
@@ -180,15 +295,33 @@ class MainActivity : AppCompatActivity() {
                         val index = cursor.getColumnIndex(
                             OpenableColumns.DISPLAY_NAME
                         )
-                        if (index >= 0 && cursor.moveToFirst())
+
+                        if (index >= 0 && cursor.moveToFirst()) {
                             cursor.getString(index)
-                        else null
+                        } else null
                     } ?: "belge_${System.currentTimeMillis()}"
 
-                val safeName = File(originalName).name
-                    .replace(Regex("[^A-Za-z0-9ğüşöçıİĞÜŞÖÇ._-]"), "_")
+                val safeName = File(originalName).name.replace(
+                    Regex("[^A-Za-z0-9ğüşöçıİĞÜŞÖÇ._-]"), "_"
+                ).ifBlank {
+                    "belge_${System.currentTimeMillis()}"
+                }
 
-                val target = File(folder, safeName)
+                var target = File(folder, safeName)
+
+                if (target.exists()) {
+                    val base = target.nameWithoutExtension
+                    val ext = target.extension
+                    val suffix = System.currentTimeMillis()
+
+                    val newName = if (ext.isNotBlank()) {
+                        "${base}_$suffix.$ext"
+                    } else {
+                        "${base}_$suffix"
+                    }
+
+                    target = File(folder, newName)
+                }
 
                 contentResolver.openInputStream(uri)?.use { input ->
                     target.outputStream().use { output ->
@@ -199,14 +332,14 @@ class MainActivity : AppCompatActivity() {
                 toast("Belge eklendi")
                 openFolder(folder)
 
-            } catch (error: Exception) {
-                toast("Belge eklenemedi: ${error.message}")
+            } catch (e: Exception) {
+                toast("Belge eklenemedi: ${e.message}")
             }
         }
     }
 
     private fun toast(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     companion object {
