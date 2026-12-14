@@ -12,6 +12,6 @@ workflows:
           gradle --version
       - name: Build debug APK
         script: |
-          gradle --no-daemon assembleDebug
+          gradle --no-daemon assembleDebug --stacktrace
     artifacts:
       - app/build/outputs/apk/debug/*.apk
